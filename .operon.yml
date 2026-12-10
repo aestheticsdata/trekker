@@ -56,16 +56,20 @@ workflows:
     steps:
       - name: verify
         image: node:24.11.1-bookworm-slim
+        # The tests assume a developer's machine: a non-root user (permission-denied cases), `sudo`
+        # and `unzip` on the PATH, and a checkout whose folder is named `trekker` (mock/env.ts). The
+        # step provides all four, then runs the checks as that user in a copy at /tmp/ci/trekker.
+        # `prisma generate` reads prisma.config.ts, which asks for the untracked ecosystem file
+        # unless NODE_ENV is production; the URL is a placeholder it parses, never a database.
         commands:
+          - apt-get update -qq && apt-get install -y -qq --no-install-recommends sudo unzip >/dev/null
+          - useradd -m ci && echo 'ci ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/ci
           - npm install -g pnpm@12.2.1 >/dev/null
-          - pnpm install --frozen-lockfile
-          # typecheck needs the Prisma client in nest-api/generated (git-ignored). NODE_ENV keeps
-          # prisma.config.ts from asking for the untracked ecosystem.config.js; the URL is parsed,
-          # never connected to.
-          - NODE_ENV=production DATABASE_URL=mysql://ci:ci@localhost:3306/ci pnpm --filter ./nest-api exec prisma generate
-          - pnpm lint
-          - pnpm typecheck
-          - pnpm test
+          - mkdir -p /tmp/ci && cp -a . /tmp/ci/trekker && chown -R ci:ci /tmp/ci
+          - >-
+            su ci -c 'cd /tmp/ci/trekker && pnpm install --frozen-lockfile &&
+            NODE_ENV=production DATABASE_URL=mysql://ci:ci@localhost:3306/ci pnpm --filter ./nest-api exec prisma generate &&
+            pnpm lint && pnpm typecheck && pnpm test'
 
   # On every merge into main: the API, then the front (`chained`), each only when its package or
   # the workspace's own manifests changed.
