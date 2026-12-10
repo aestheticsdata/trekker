@@ -90,7 +90,6 @@ workflows:
             (cd nest-api && export NODE_ENV=production && DATABASE_URL="$(node -p 'require("/var/www/trekker/ecosystem.config.js").apps.find((a) => a.name === "trekker-api").env_production.DATABASE_URL || ""')" && [ -n "$DATABASE_URL" ] && export DATABASE_URL && pnpm exec prisma migrate deploy)
           zeus_ecosystem: /var/www/zeus/ecosystem.config.js
           zeus_env: /var/www/zeus/nest-api/.env
-        dry_run: true
       - target: next-front
         app: trekker
         path: [.operon.yml, front/**, package.json, pnpm-lock.yaml, pnpm-workspace.yaml]
@@ -106,4 +105,3 @@ workflows:
           build: pnpm --filter ./front build
           zeus_ecosystem: /var/www/zeus/ecosystem.config.js
           zeus_env: /var/www/zeus/nest-api/.env
-        dry_run: true
