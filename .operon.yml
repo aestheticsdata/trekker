@@ -1,0 +1,109 @@
+# trekker — draft `.operon.yml` for its move to Operon (OPE-114).
+# Port of trekker's nest-api/deploy-api.sh, front/deploy-front.sh and scripts/deploy-common.sh
+# (read 2026-12-10). Trekker was never on Woodpecker: it ships from the laptop with those two
+# scripts, configured by the untracked deploy.env. Its default branch is `main`.
+# Copy to the root of aestheticsdata/trekker. Runbook: docs/cutover/runbook.md.
+#
+# Phase 1 (shadow): `dry_run: true` on both targets, and the laptop scripts still ship. Phase 2:
+# delete the two `dry_run` lines; keep the scripts as the fallback and the laptop path.
+#
+# The layout on ks-b, as the scripts leave it, under /var/www/trekker (deploy.env's
+# TREKKER_REMOTE_ROOT, which is also the default root for the app `trekker`, so no `root:`):
+# - The release is the whole pnpm workspace (the lockfile is at the repository root), so both
+#   targets have `source: .`.
+# - API: live `api/` (pm2 `trekker-api` runs from api/nest-api), backup `api.bak`, releases
+#   `api-releases/`; the ecosystem file is /var/www/trekker/ecosystem.config.js (mode 600, holds
+#   the secrets, never in the repository). Health: /api/health on its PORT (6800).
+# - Front: live `public_html/` (pm2 `trekker-front` runs from public_html/front), backup
+#   `public_html.bak`, releases `front-releases/` beside it; the ecosystem file ships in the release
+#   at front/ecosystem.config.cjs.
+# - Rollback files rollback-api.sh / rollback-front.sh at the root; changelogs in deploy-logs/
+#   (deploys-api.txt and deploys-front.txt, which the vhost serves); the Zeus rows
+#   `trekker / api` and `trekker / front`, reported with Zeus's own files. Five releases kept.
+#
+# Differences from the scripts, on purpose:
+# - No pre-deploy gate. The scripts ran lint, typecheck, tests and a gitleaks history sweep on
+#   the laptop before uploading (run_preflight_checks), and scripts/verify-deploy-gate.sh broke
+#   each check in turn to prove the gate refused. Both are dropped (the owner's rule: no slow
+#   verification gate before a deploy). The fast checks run as `ci` on pull requests instead; the
+#   gitleaks sweep stays in the local pre-commit hook only.
+# - The API is built in api-releases/<release> and migrated there before the switch, instead of
+#   switched first and built in place: a failed build or migration leaves production as it was.
+# - The API migrates with its own command: `prisma migrate deploy` in nest-api/, with the URL read
+#   from the root ecosystem file as the script did. Operon's default runs `pnpm migrate:deploy` at
+#   the release root, where the workspace has no such script. Consequence: the Zeus report carries
+#   no `migrationsApplied` (Zeus then assumes a release may have migrated).
+# - The build installs the whole workspace (`pnpm install --frozen-lockfile` at the root), not
+#   `--filter ./nest-api` / `--filter ./front`: slower, same result.
+# - The API health check takes any 2xx: deploy-api.sh also required `"status":"ok"` in the body
+#   (the route answers 200 when MySQL or Redis is down, naming the broken one).
+# - The front's health check is a URL on its local port: its ecosystem file sets the port in
+#   `args` (`-p 3005`), not in `env.PORT`, which is where a `path` check would look for it.
+# - The front's release is moved into public_html, not copied: front-releases/ no longer keeps a
+#   copy of each live release.
+# - ecosystem.config.js is no longer uploaded from the laptop on every deploy (nor its mode 600
+#   asserted): a change to it is made by hand on ks-b, as for the other apps. `pm2 save` is no
+#   longer followed by `chmod 600 ~/.pm2/dump.pm2` (TRE-54); it is 600 today, under Operon's
+#   other apps' saves too.
+
+workflows:
+  # The laptop gate's fast checks (scripts/deploy-common.sh run_preflight_checks), on every pull
+  # request: lint, types and unit tests of both packages. No build, no e2e, no gitleaks.
+  ci:
+    when:
+      - event: pull_request
+    cancel_previous: true
+    steps:
+      - name: verify
+        image: node:24.11.1-bookworm-slim
+        commands:
+          - npm install -g pnpm@12.2.1 >/dev/null
+          - pnpm install --frozen-lockfile
+          # typecheck needs the Prisma client in nest-api/generated (git-ignored). NODE_ENV keeps
+          # prisma.config.ts from asking for the untracked ecosystem.config.js; the URL is parsed,
+          # never connected to.
+          - NODE_ENV=production DATABASE_URL=mysql://ci:ci@localhost:3306/ci pnpm --filter ./nest-api exec prisma generate
+          - pnpm lint
+          - pnpm typecheck
+          - pnpm test
+
+  # On every merge into main: the API, then the front (`chained`), each only when its package or
+  # the workspace's own manifests changed.
+  deploy:
+    when:
+      - event: merge
+        branch: main
+    deploy:
+      - target: nest-api
+        app: trekker
+        path: [.operon.yml, nest-api/**, package.json, pnpm-lock.yaml, pnpm-workspace.yaml]
+        # deploy-api.sh: 10 tries, 5 s each, 2 s apart.
+        health: { path: /api/health, timeout_s: 5, retries: 9 }
+        layout:
+          source: .
+          live: api
+          pm2: trekker-api
+          # NODE_ENV: prisma.config.ts's loadEnv() is a no-op only in production; `prisma generate`
+          # (prebuild) parses the URL and connects to nothing.
+          build: NODE_ENV=production DATABASE_URL=mysql://build:build@127.0.0.1:3306/build pnpm --filter ./nest-api build
+          migrate: >-
+            (cd nest-api && export NODE_ENV=production && DATABASE_URL="$(node -p 'require("/var/www/trekker/ecosystem.config.js").apps.find((a) => a.name === "trekker-api").env_production.DATABASE_URL || ""')" && [ -n "$DATABASE_URL" ] && export DATABASE_URL && pnpm exec prisma migrate deploy)
+          zeus_ecosystem: /var/www/zeus/ecosystem.config.js
+          zeus_env: /var/www/zeus/nest-api/.env
+        dry_run: true
+      - target: next-front
+        app: trekker
+        path: [.operon.yml, front/**, package.json, pnpm-lock.yaml, pnpm-workspace.yaml]
+        # deploy-front.sh: 127.0.0.1:3005/, 10 tries. `/` answers 307 to /login, which Operon would count
+        # as a failure: the check asks /login itself (200 on 2026-12-10).
+        health: { url: "http://127.0.0.1:3005/login", timeout_s: 5, retries: 9 }
+        layout:
+          source: .
+          live: public_html
+          releases: front-releases
+          ecosystem: public_html/front/ecosystem.config.cjs
+          pm2: trekker-front
+          build: pnpm --filter ./front build
+          zeus_ecosystem: /var/www/zeus/ecosystem.config.js
+          zeus_env: /var/www/zeus/nest-api/.env
+        dry_run: true
