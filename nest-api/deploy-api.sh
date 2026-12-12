@@ -39,7 +39,7 @@ NEST_RELEASES_DIR="$API_ROOT/api-releases"
 # pruning it can never touch what is served. Nothing bounded it before TRE-149,
 # where Trekker's had reached 86 entries. This one is emptied by its own switch
 # and holds nothing between deploys; the bound is for the day that changes.
-KEEP_RELEASES="${KEEP_RELEASES:-5}"
+KEEP_RELEASES="${KEEP_RELEASES:-2}"
 ECOSYSTEM_FILE="$SCRIPT_DIR/ecosystem.config.js"
 
 # ZEU-93. Writes `rollback-api.sh` on ks-b with this script's paths resolved into it: the restore,
