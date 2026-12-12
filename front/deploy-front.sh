@@ -26,7 +26,7 @@ RELEASES_DIR="$WEB_ROOT/front-releases"
 # directory is history only — $CURRENT_DIR is a copy of the release, not a link
 # into it — so pruning it can never touch what is live. Nothing bounded it before
 # TRE-149 and it had reached 86 entries; harmless at ~500 MB each, but unbounded.
-KEEP_RELEASES="${KEEP_RELEASES:-5}"
+KEEP_RELEASES="${KEEP_RELEASES:-2}"
 # The deployed unit is the whole pnpm workspace — the lockfile lives at the repo
 # root, so shipping only front/ leaves --frozen-lockfile nothing to work from.
 # $CURRENT_DIR is therefore the workspace root and the Next app sits in front/.
