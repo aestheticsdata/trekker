@@ -15,6 +15,7 @@ import { LiveStreamsModule } from "@infrastructure/live-streams/live-streams.mod
 import { HostsModule } from "@hosts/hosts.module";
 import { ScansModule } from "@scans/scans.module";
 import { SecretStoreModule } from "@secrets/secret-store.module";
+import { SharesModule } from "@shares/shares.module";
 import { TransfersModule } from "@transfers/transfers.module";
 import { UsersModule } from "@users/users.module";
 import { ViewsModule } from "@views/views.module";
@@ -50,6 +51,7 @@ loadEnv();
     // depends on the order — every path here carries more segments than
     // `hosts/:id` — but the two sharing a prefix is worth reading in one place.
     ScansModule,
+    SharesModule,
     BookmarksModule,
     FsModule,
     // After FsModule for the same reason ScansModule sits after HostsModule:

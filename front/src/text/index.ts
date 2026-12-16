@@ -17,6 +17,7 @@ import explorer from "@text/en/explorer";
 import hosts from "@text/en/hosts";
 import inspector from "@text/en/inspector";
 import query from "@text/en/query";
+import shares from "@text/en/shares";
 import shell from "@text/en/shell";
 import sidebar from "@text/en/sidebar";
 import terminal from "@text/en/terminal";
@@ -33,6 +34,7 @@ export const dictionary = {
   hosts,
   inspector,
   query,
+  shares,
   shell,
   sidebar,
   terminal,

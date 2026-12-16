@@ -286,6 +286,7 @@ export const ACTION_GLYPH: Readonly<Record<ActionId, string>> = {
   upload: "↑",
   tail: "≡",
   link: "§",
+  share: "⇗",
   copyPath: "▤",
   copyName: "▤",
   favourite: "★",

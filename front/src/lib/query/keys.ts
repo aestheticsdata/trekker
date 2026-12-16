@@ -43,6 +43,10 @@ export const QUERY_KEYS = {
    */
   COMPARE: "compare",
   BOOKMARKS: "bookmarks",
+  /** The account's share links (TRE-170). */
+  SHARES: "shares",
+  /** One share link as its recipient sees it (TRE-170). */
+  SHARE_PUBLIC: "sharePublic",
   DIRECTORY: "directory",
   ENTRY: "entry",
   /** What a recursive change would touch — asked only when the box is ticked. */
