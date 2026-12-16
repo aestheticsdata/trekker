@@ -6,12 +6,14 @@ import { toHttp } from "@fs/driver-http";
 import { basename, type ByteRange } from "@fs/download-headers";
 import { entryCeiling } from "@fs/permissions.service";
 import { walkTree } from "@fs/tree-walk";
-import { zipTree } from "@fs/zip-stream";
+import { zipTree, zipTrees } from "@fs/zip-stream";
 import { isDriverError } from "@hosts/drivers/driver-error";
 import { HostDriverFactory } from "@hosts/drivers/host-driver.factory";
 import { PATH_REFUSED_MESSAGE, PathGuardService } from "@hosts/path-guard/path-guard.service";
 import { isPermissionRefusal, SudoRunnerService } from "@hosts/sudo/sudo-runner.service";
 
+import type { ZipSource } from "@fs/interfaces/zipTypes";
+import type { WalkedEntry } from "@fs/tree-walk";
 import type { HostDriver } from "@hosts/drivers/host-driver";
 import type { Readable } from "node:stream";
 
@@ -264,7 +266,47 @@ export class DownloadService {
     return plan.kind === "directory" ? this.archive(plan) : this.file(plan.driver, plan.realPath, range, sessionId);
   }
 
+  /**
+   * Several planned entries as one zip (TRE-170).
+   *
+   * A share link of four files, or of two files and a folder, reaches the
+   * recipient as one archive. Every plan was judged by `plan()` already; each
+   * directory among them is walked again here with the denylist applied, for
+   * the reason `archive` gives, and each file is described by one stat.
+   */
+  async bundle(plans: readonly DownloadPlan[]): Promise<Readable> {
+    const first = plans[0];
+    if (first === undefined) throw new ForbiddenException(PATH_REFUSED_MESSAGE);
+    const sources: ZipSource[] = [];
+    for (const plan of plans) {
+      if (plan.kind === "directory") {
+        sources.push({ root: plan.realPath, entries: await this.walkForArchive(plan) });
+        continue;
+      }
+      const stat = await this.statOf(plan.driver, plan.realPath);
+      sources.push({
+        root: plan.realPath,
+        entries: [
+          {
+            path: plan.realPath,
+            kind: stat.kind,
+            size: stat.size,
+            uid: stat.uid,
+            gid: stat.gid,
+            mode: stat.mode,
+            mtimeMs: stat.mtimeMs,
+          },
+        ],
+      });
+    }
+    return zipTrees(first.driver, sources).stream;
+  }
+
   private async archive(plan: DownloadPlan): Promise<Readable> {
+    return zipTree(plan.driver, plan.realPath, await this.walkForArchive(plan)).stream;
+  }
+
+  private async walkForArchive(plan: DownloadPlan): Promise<WalkedEntry[]> {
     // Walked a second time rather than carried from the plan. The plan's walk
     // answered "is this small enough to send"; this one is the manifest, and
     // between them a file may have appeared. Re-walking costs one listing pass
@@ -295,7 +337,7 @@ export class DownloadService {
       throw new ForbiddenException(PATH_REFUSED_MESSAGE);
     }
 
-    return zipTree(plan.driver, plan.realPath, walked.details).stream;
+    return walked.details;
   }
 
   private async file(

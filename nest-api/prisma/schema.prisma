@@ -194,6 +194,7 @@ model Users {
   views        Views[]
   transferJobs TransferJobs[]
   activity     ActivityLog[]
+  shareLinks   ShareLinks[]
 }
 
 // ---------------------------------------------------------------- hosts
@@ -248,6 +249,7 @@ model Hosts {
   transfersOut TransferJobs[]   @relation("TransferSource")
   transfersIn  TransferJobs[]   @relation("TransferDestination")
   activity     ActivityLog[]
+  shareLinks   ShareLinks[]
 
   @@unique([userId, slug])
   @@unique([userId, localSlot])
@@ -811,4 +813,45 @@ model PermissionSnapshots {
 
   @@index([activityLogId])
   @@index([createdAt])
+}
+
+// Share links (TRE-170). A file, several files or a directory handed to
+// somebody with no account, publicly or behind a password, until a date the
+// issuer chose.
+//
+// Stored, unlike the signed links of TRE-66, because what they add needs a
+// row: a password has to be checked somewhere the recipient cannot read, a
+// link that lives for weeks needs a revoke button, and the issuer wants to see
+// what they have handed out. The id in the URL is 128 random bits and is the
+// only thing the row is ever looked up by from outside.
+//
+// `paths` are the resolved paths the guard approved at creation. They are
+// approved again, with the issuer's id, on every download, so a narrowed root
+// or a removed account refuses a link that was valid when it was made.
+model ShareLinks {
+  id     String @id @db.VarChar(32)
+  userId String @db.Char(36)
+  hostId String @db.Char(36)
+
+  /// Resolved absolute paths, as a JSON array of strings.
+  paths    Json
+  /// What the recipient's download is called.
+  filename String @db.VarChar(255)
+  /// "file" for one file served as itself, "zip" for everything else.
+  kind     String @db.VarChar(8)
+
+  /// bcrypt. Null means the link is public.
+  passwordHash String? @db.VarChar(255)
+
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  downloads  Int       @default(0)
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user Users @relation(fields: [userId], references: [id], onDelete: Cascade)
+  host Hosts @relation(fields: [hostId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([hostId])
 }

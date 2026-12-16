@@ -53,6 +53,7 @@ const actions = {
     tail: { label: "tail this file", note: "follow it live in the strip under the panes" },
     upload: { label: "upload here", short: "upload", note: "pick files to put in this directory" },
     link: { label: "mint signed link", note: "a signed URL, good for a while" },
+    share: { label: "share link…", note: "public or behind a password, until a date you choose" },
     copyPath: { label: "copy path", note: "the absolute path, to the clipboard" },
     copyName: { label: "copy name", note: "just the name, to the clipboard" },
     favourite: { label: "add to favourites", note: "keep this directory in the sidebar" },

@@ -43,6 +43,7 @@ export type ActionId =
   | "tail"
   | "upload"
   | "link"
+  | "share"
   | "copyPath"
   | "copyName"
   | "favourite"
@@ -262,6 +263,8 @@ const SPECS: Readonly<Record<ActionId, Spec>> = {
     ...WORDS.link,
     why: all(host, one, onlyKind(["file"], REASONS.linkFileOnly)),
   },
+  // Any selection (TRE-170): one file as itself, anything more as one zip.
+  share: { ...WORDS.share, why: all(host, some) },
 
   copyPath: {
     ...WORDS.copyPath,
@@ -330,6 +333,7 @@ const ENTRIES_SHAPE: readonly ShapeRow[] = [
   "download",
   "tail",
   "link",
+  "share",
   "hash",
   "copyPath",
   "copyName",
@@ -394,6 +398,7 @@ const PALETTE_SHAPE: readonly ShapeRow[] = [
   "upload",
   "tail",
   "link",
+  "share",
   "newDir",
   "newFile",
   "refresh",

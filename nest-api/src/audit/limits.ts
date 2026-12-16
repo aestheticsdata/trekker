@@ -377,6 +377,34 @@ export const LIMITS = {
    * stream and kills them.
    */
   dirSizes: rule("limit:dirsize", "directory size streams", 120, 60, "TREKKER_LIMIT_DIR_SIZES_PER_MIN"),
+
+  /**
+   * Share links created (TRE-170), per account per minute. The route grants —
+   * it hands files to whoever holds a URL — so it is destructive in the audit
+   * log's sense and needs a limit like every other grant.
+   */
+  shareCreate: rule("limit:sharemk", "share links created", 30, 60, "TREKKER_LIMIT_SHARES_PER_MIN"),
+
+  /**
+   * Requests on the public share routes (TRE-170), per IP per minute: the page,
+   * the password check and the download. Scoped to the caller's address for the
+   * reason `signedLink` is — there is no account to scope it to.
+   */
+  shareAccess: rule("limit:share", "share-link requests", 60, 60, "TREKKER_LIMIT_SHARE_REQUESTS_PER_MIN"),
+
+  /**
+   * Password attempts on one share link (TRE-170), per link per quarter hour,
+   * whoever makes them. The per-IP limit above stops one guesser; this stops a
+   * guess spread across many addresses, at the price that somebody hammering a
+   * link can lock its real recipient out for fifteen minutes.
+   */
+  sharePassword: rule(
+    "limit:sharepw",
+    "password attempts on one link",
+    20,
+    900,
+    "TREKKER_LIMIT_SHARE_PASSWORD_PER_15MIN",
+  ),
 } as const satisfies Record<string, LimitRule>;
 
 /**

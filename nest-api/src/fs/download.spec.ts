@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import { HttpException } from "@nestjs/common";
 import { RateLimitService } from "@audit/rate-limit.service";
 import { sendDownload } from "@fs/download-response";
-import { DownloadService } from "@fs/download.service";
+import { type DownloadPlan, DownloadService } from "@fs/download.service";
 import { LocalDriver } from "@hosts/drivers/local.driver";
 import { DriverError } from "@hosts/drivers/driver-error";
 import { PATH_DENYLISTED_MESSAGE, PathGuardService } from "@hosts/path-guard/path-guard.service";
@@ -380,6 +380,30 @@ describe("downloading a directory", () => {
     expect(await readFile(join(target, "site", "assets", "app.css"), "utf8")).toBe("body{}");
     // The empty directory survives, which it would not if only files were added.
     expect(await readdir(join(target, "site", "empty"))).toEqual([]);
+  });
+
+  it("bundles several files and a folder into one zip, each at the top (TRE-170)", async () => {
+    await mkdir(join(base, "pick", "photos"), { recursive: true });
+    await writeFile(join(base, "pick", "a.txt"), "alpha");
+    await writeFile(join(base, "pick", "b.txt"), "beta");
+    await writeFile(join(base, "pick", "photos", "c.jpg"), "gamma");
+    await writeFile(join(base, "pick", "left-out.txt"), "not selected");
+
+    const service = serviceFor(readRoot());
+    const plans: DownloadPlan[] = [];
+    for (const name of ["a.txt", "b.txt", "photos"]) {
+      plans.push(await service.plan(USER_ID, HOST_ID, join(base, "pick", name), { charge: false }));
+    }
+
+    const archive = join(base, "bundle.zip");
+    await writeFile(archive, await drain(await service.bundle(plans)));
+    const target = join(base, "bundle-out");
+    await run("unzip", ["-q", archive, "-d", target]);
+
+    expect(await readFile(join(target, "a.txt"), "utf8")).toBe("alpha");
+    expect(await readFile(join(target, "b.txt"), "utf8")).toBe("beta");
+    expect(await readFile(join(target, "photos", "c.jpg"), "utf8")).toBe("gamma");
+    expect((await readdir(target)).sort()).toEqual(["a.txt", "b.txt", "photos"]);
   });
 
   it("leaves symlinks out, and says how many", async () => {

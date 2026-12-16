@@ -25,6 +25,7 @@ import { TransferModal } from "@components/explorer/transfer-modal";
 import { UploadModal } from "@components/explorer/upload-modal";
 import { useDirSizes, withDirSizes } from "@components/explorer/use-dir-sizes";
 import { HostManager } from "@components/hosts/host-manager";
+import { ShareModal } from "@components/shares/ShareModal";
 import { isRule, resolveActions } from "@components/shell/actions";
 import { Palette } from "@components/shell/palette";
 import { CollapsiblePane } from "@components/ui/collapsible-pane";
@@ -81,6 +82,7 @@ import type { CompareEntry, CompareResult } from "@lib/api/compare";
 import type { DiskMount } from "@lib/api/disks";
 import type { FileRow } from "@lib/api/fs";
 import type { HostView } from "@lib/api/hosts";
+import type { ShareTarget } from "@lib/api/interfaces/shareTypes";
 import type { ConflictPolicy } from "@lib/api/upload";
 import type { SavedView } from "@schemas/layout";
 
@@ -436,6 +438,8 @@ export function Explorer({
    * never mean.
    */
   const [compareCopy, setCompareCopy] = useState<CompareCopy | null>(null);
+  /** What the share dialog is aimed at (TRE-170), or null when it is closed. */
+  const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
   /**
    * The open context menu, or null (TRE-70 §5).
    *
@@ -1249,6 +1253,16 @@ export function Explorer({
         return;
       case "link":
         if (first && hostId !== null) signedLink.mutate({ hostId, path: joinPath(view.path, first.name) });
+        return;
+      case "share":
+        if (hostId !== null && entries.length > 0) {
+          setShareTarget({
+            hostId,
+            directory: view.path,
+            names: entries.map((entry) => entry.name),
+            singleFile: entries.length === 1 && first?.type === "file",
+          });
+        }
         return;
       case "compare":
         onCompareOpenChange(true);
@@ -2504,6 +2518,13 @@ export function Explorer({
             // gone and hand the next action a stale list.
             dispatch({ type: "selectNone", pane: active });
           }}
+        />
+      )}
+
+      {shareTarget && (
+        <ShareModal
+          target={shareTarget}
+          onClose={() => setShareTarget(null)}
         />
       )}
 

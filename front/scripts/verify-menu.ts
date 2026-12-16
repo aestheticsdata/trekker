@@ -155,6 +155,7 @@ check("the entries shape", ids(resolveActions(context(), "menu")), [
   "download",
   "tail",
   "link",
+  "share",
   "hash",
   "copyPath",
   "copyName",
@@ -238,6 +239,13 @@ const TABLE: ReadonlyArray<{
 
   // Kinds.
   { what: "a signed link for a file", context: context(), id: "link", want: null },
+  // A share link takes any selection: one file as itself, anything more as one zip (TRE-170).
+  {
+    what: "a share link for a mixed selection",
+    context: context({ entries: ["file", "dir", "file"] }),
+    id: "share",
+    want: null,
+  },
   // Aimed at the two panes rather than at a selection, so it needs a host on
   // both sides and cares about nothing being selected.
   {

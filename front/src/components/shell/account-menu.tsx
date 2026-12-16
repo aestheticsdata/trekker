@@ -2,6 +2,7 @@
 
 import { useAuth } from "@auth/context/AuthContext";
 import { LOGIN_PATH } from "@auth/paths";
+import { SharedLinksModal } from "@components/shares/SharedLinksModal";
 import { ContextMenu } from "@components/ui/context-menu";
 import { useToast } from "@components/ui/toast";
 import useTranslations from "@i18n/useTranslations";
@@ -35,6 +36,7 @@ import type { Point } from "@helpers/menu";
 // It is also the row's handle on screen: `ContextMenu` writes each row's id
 // as `data-action`, so the door out is `menu-item[data-action="account.signOut"]`.
 const SIGN_OUT = "account.signOut";
+const SHARED_LINKS = "account.sharedLinks";
 
 /**
  * How long a click is ignored after the panel closes.
@@ -49,6 +51,8 @@ const REOPEN_GRACE_MS = 250;
 export function AccountMenu({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
   const { user, csrfToken } = useAuth();
   const t = useTranslations("shell").account;
+  const shareText = useTranslations("shares").list;
+  const [sharesOpen, setSharesOpen] = useState(false);
   const { push } = useToast();
   /** Where the menu is, or null when it is closed. */
   const [point, setPoint] = useState<Point | null>(null);
@@ -120,6 +124,7 @@ export function AccountMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =
   const rows: readonly MenuRow[] = [
     // Not `danger`. Signing out loses nothing and one more sign-in undoes it —
     // and this menu's red is `rm`'s, which should never come to look routine.
+    { id: SHARED_LINKS, label: shareText.menu },
     { id: SIGN_OUT, label: t.signOut },
   ];
 
@@ -170,9 +175,12 @@ export function AccountMenu({ onOpenChange }: { onOpenChange?: (open: boolean) =
           onChoose={(id) => {
             close();
             if (id === SIGN_OUT) void signOut();
+            if (id === SHARED_LINKS) setSharesOpen(true);
           }}
         />
       )}
+
+      {sharesOpen && <SharedLinksModal onClose={() => setSharesOpen(false)} />}
     </>
   );
 }

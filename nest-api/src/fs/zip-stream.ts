@@ -1,6 +1,7 @@
 import { ZipFile } from "yazl";
 
 import type { WalkedEntry } from "@fs/tree-walk";
+import type { ZipSource } from "@fs/interfaces/zipTypes";
 import type { HostDriver } from "@hosts/drivers/host-driver";
 import type { Readable } from "node:stream";
 
@@ -86,47 +87,63 @@ export interface ZipResult {
  * than discovered.
  */
 export function zipTree(driver: HostDriver, root: string, entries: readonly WalkedEntry[]): ZipResult {
+  return zipTrees(driver, [{ root, entries }]);
+}
+
+/**
+ * Build one archive from several walked trees (TRE-170).
+ *
+ * A share link can hold several entries of one directory — four files, or two
+ * files and a folder — and the recipient gets them as one zip. Each tree is
+ * made relative to its own root's parent, exactly as `zipTree` does for one, so
+ * a file lands at the top of the archive and a directory extracts as itself.
+ * The caller refuses two roots with the same name; this would otherwise write
+ * both and most extractors would keep the last.
+ */
+export function zipTrees(driver: HostDriver, trees: readonly ZipSource[]): ZipResult {
   const zip = new ZipFile();
-  const parent = parentOf(root);
   let written = 0;
 
-  for (const entry of entries) {
-    const metadataPath = relativeTo(parent, entry.path);
-    // The root's own entry names the directory itself; without it an archive of
-    // an empty directory would contain nothing at all and extract to nothing.
-    if (metadataPath === "") continue;
+  for (const tree of trees) {
+    const parent = parentOf(tree.root);
+    for (const entry of tree.entries) {
+      const metadataPath = relativeTo(parent, entry.path);
+      // The root's own entry names the directory itself; without it an archive of
+      // an empty directory would contain nothing at all and extract to nothing.
+      if (metadataPath === "") continue;
 
-    if (entry.kind === "directory") {
-      zip.addEmptyDirectory(metadataPath, { mtime: mtimeOf(entry), mode: modeOf(entry, 0o755) });
+      if (entry.kind === "directory") {
+        zip.addEmptyDirectory(metadataPath, { mtime: mtimeOf(entry), mode: modeOf(entry, 0o755) });
+        written += 1;
+        continue;
+      }
+
+      // Anything that is not a file and not a directory — a fifo, a socket, a
+      // device node — has no bytes worth archiving and would block the pump
+      // waiting for some. The walk already leaves symlinks out.
+      if (entry.kind !== "file") continue;
+
+      zip.addReadStreamLazy(
+        metadataPath,
+        {
+          mtime: mtimeOf(entry),
+          mode: modeOf(entry, 0o644),
+          compress: !ALREADY_COMPRESSED.has(extensionOf(entry.path)),
+          forceZip64Format: entry.size >= ZIP64_ENTRY_THRESHOLD,
+        },
+        (callback) => {
+          // No `size`: yazl would then *enforce* it and fail the whole archive if
+          // the file changed between the walk and the read. Without it the entry
+          // is written with a data descriptor, which is what the format has for
+          // exactly this case.
+          driver.createReadStream(entry.path).then(
+            (stream) => callback(null, stream),
+            (error: unknown) => callback(error, null as never),
+          );
+        },
+      );
       written += 1;
-      continue;
     }
-
-    // Anything that is not a file and not a directory — a fifo, a socket, a
-    // device node — has no bytes worth archiving and would block the pump
-    // waiting for some. The walk already leaves symlinks out.
-    if (entry.kind !== "file") continue;
-
-    zip.addReadStreamLazy(
-      metadataPath,
-      {
-        mtime: mtimeOf(entry),
-        mode: modeOf(entry, 0o644),
-        compress: !ALREADY_COMPRESSED.has(extensionOf(entry.path)),
-        forceZip64Format: entry.size >= ZIP64_ENTRY_THRESHOLD,
-      },
-      (callback) => {
-        // No `size`: yazl would then *enforce* it and fail the whole archive if
-        // the file changed between the walk and the read. Without it the entry
-        // is written with a data descriptor, which is what the format has for
-        // exactly this case.
-        driver.createReadStream(entry.path).then(
-          (stream) => callback(null, stream),
-          (error: unknown) => callback(error, null as never),
-        );
-      },
-    );
-    written += 1;
   }
 
   zip.end();

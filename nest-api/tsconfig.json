@@ -28,6 +28,7 @@
       "@hosts/*": ["./src/hosts/*"],
       "@scans/*": ["./src/scans/*"],
       "@secrets/*": ["./src/secrets/*"],
+      "@shares/*": ["./src/shares/*"],
       "@transfers/*": ["./src/transfers/*"],
       "@users/*": ["./src/users/*"],
       "@views/*": ["./src/views/*"]
