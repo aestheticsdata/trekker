@@ -75,9 +75,13 @@ compute_release_metadata() {
   RELEASE_NAME="release-$(date +'%Y%m%d-%H%M%S')-${GIT_BRANCH}-${GIT_HASH}"
 }
 
-# Refuses to deploy a tree with uncommitted changes. The sibling apps do not
-# check this;
-# here it is what makes every label this script writes true.
+# The only branch a deploy ships. Not overridable: a flag that skips the guard is how a tree nobody
+# pushed goes live.
+DEPLOY_BRANCH="main"
+
+# Refuses to deploy anything but the tip of origin/$DEPLOY_BRANCH, and says which
+# state it hit: dirty, unpushed or stale (ZEU-59). It is what makes every label
+# this script writes true.
 #
 # rsync sends the working directory and skips .git, so uncommitted edits ship.
 # Meanwhile the release directory name, the changelog on the server and the
@@ -87,15 +91,47 @@ compute_release_metadata() {
 # in git. "What is live?" then has an answer that is wrong rather than missing,
 # which is the worse of the two.
 #
+# A HEAD that was never pushed ships commits the next deploy silently removes,
+# and a HEAD behind origin silently reverts what landed meanwhile.
+#
 # This had an override once. It was removed on purpose: a flag that makes the
-# records lie is not a convenience. Commit first — that is the whole of it.
+# records lie is not a convenience. Commit, merge, pull — that is the whole of it.
 require_clean_tree() {
-  if [ -n "$(git status --porcelain)" ]; then
-    die "Working tree has uncommitted changes.
-   A deploy ships your files as they are on disk, but labels the release, the
-   server changelog and the deploy report with HEAD — so this would put the wrong
-   commit on all three. Commit or stash, then deploy."
+  cd "$REPO_ROOT"
+
+  local dirty
+  dirty=$(git status --porcelain)
+  if [ -n "$dirty" ]; then
+    echo "❌ ERROR: refusing to deploy — dirty: the working tree has uncommitted changes:" >&2
+    printf '%s\n' "$dirty" >&2
+    echo "   Commit or clean these first." >&2
+    exit 1
   fi
+
+  # Without a fetch, origin/$DEPLOY_BRANCH is only what this checkout last heard. A failure is fatal
+  # on purpose: a deploy needs the network anyway, so this is never the moment to guess.
+  if ! git fetch --quiet origin "$DEPLOY_BRANCH"; then
+    echo "❌ ERROR: refusing to deploy — could not fetch origin/$DEPLOY_BRANCH to compare against." >&2
+    exit 1
+  fi
+
+  local head remote state
+  head=$(git rev-parse HEAD)
+  remote=$(git rev-parse FETCH_HEAD)
+  [ "$head" = "$remote" ] && return 0
+
+  if git merge-base --is-ancestor "$remote" "$head"; then
+    state="unpushed: HEAD has commits that are not on origin/$DEPLOY_BRANCH"
+  elif git merge-base --is-ancestor "$head" "$remote"; then
+    state="stale: HEAD is behind origin/$DEPLOY_BRANCH"
+  else
+    state="unpushed and stale: HEAD and origin/$DEPLOY_BRANCH have diverged"
+  fi
+  echo "❌ ERROR: refusing to deploy — $state:" >&2
+  echo "   local  $head" >&2
+  echo "   remote $remote" >&2
+  echo "   Deploy from an up-to-date $DEPLOY_BRANCH." >&2
+  exit 1
 }
 
 # ---------------------------------------------------------------------------
