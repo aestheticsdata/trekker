@@ -229,7 +229,9 @@ with a signed-in session to confirm which row it landed on.
 ./front/deploy-front.sh       # front only
 ```
 
-**Both refuse to run with uncommitted changes, and there is no override.**
+**Both refuse to run unless the checkout is clean and level with `origin/main`,
+and there is no override.** The refusal says which it hit: dirty, unpushed or
+stale.
 
 A deploy sends your files as they are on disk — `rsync` copies the working
 folder and skips `.git` — but three things take their commit from `HEAD`: the
@@ -238,7 +240,10 @@ deploying a dirty tree would label all three with a commit whose content is not
 what is running, and the version that *is* running would exist nowhere in git.
 "What is live?" would then have a confident wrong answer instead of no answer.
 
-Commit first. That is the whole rule.
+A commit that was never pushed is removed by the next deploy without a word, and
+a checkout behind `origin/main` reverts what landed since.
+
+Commit, merge, pull. That is the whole rule.
 
 Each ends by checking the half it just shipped actually works. The front has to
 answer `/` with a 200 or a redirect. The API has to report `"status":"ok"` from

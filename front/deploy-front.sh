@@ -144,11 +144,13 @@ check_pnpm_baseline() {
 }
 
 deploy() {
+  # First: before the EXIT trap, so a refused deploy leaves this checkout as it
+  # was, and before the pnpm check, which already goes to the server.
+  require_clean_tree
   # Local build output and node_modules go on exit, success or failure — see deploy-common.sh.
   trap 'clean_local_build "$SCRIPT_DIR" "$SCRIPT_DIR/node_modules/.*next dev" .next test-results' EXIT
   check_pnpm_baseline
   cd "$SCRIPT_DIR"
-  require_clean_tree
   # Before the ERR trap below, and before anything reaches the server: a failing
   # check must read as "nothing was uploaded", not as a deploy that rolled back.
   run_preflight_checks

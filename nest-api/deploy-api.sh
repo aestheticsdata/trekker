@@ -154,6 +154,9 @@ check_pnpm_baseline() {
 }
 
 deploy() {
+  # First: before the EXIT trap, so a refused deploy leaves this checkout as it
+  # was, and before the pnpm check, which already goes to the server.
+  require_clean_tree
   # Local build output and node_modules go on exit, success or failure — see deploy-common.sh.
   trap 'clean_local_build "$SCRIPT_DIR" "$SCRIPT_DIR/node_modules/.*nest\.js start" dist coverage' EXIT
   check_pnpm_baseline
@@ -162,7 +165,6 @@ deploy() {
   # different kind of failure from "you're not ready to ship", and hitting them
   # one at a time across two runs is needless.
   [ -f "$ECOSYSTEM_FILE" ] || die "Missing $ECOSYSTEM_FILE — copy ecosystem.config.example.js and fill it in. It is not committed."
-  require_clean_tree
   # Before the ERR trap below, and before anything reaches the server: a failing
   # check must read as "nothing was uploaded", not as a deploy that rolled back.
   run_preflight_checks
