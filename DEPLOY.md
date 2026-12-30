@@ -586,6 +586,36 @@ window from fifteen if this install wants stricter habits; the dialog reads the
 number back from the API, so it never promises a duration the server will not
 honour.
 
+## Reports to Zeus
+
+The API tells Zeus, the fleet's console, two things (TRE-173, `nest-api/src/zeus/`):
+
+| Kind | Name | What |
+|---|---|---|
+| cron | `audit-retention` | each run of the audit and snapshot prune: five minutes after the boot, then every 24 hours. `failed` when one of its three deletions stopped on an error, `skipped` when nothing was past its retention. No schedule is sent: the interval counts from the boot |
+| external call | `ssh-hosts` | each SSH connection opened to a managed host, or to one being tested. Counted every five minutes; a failure is a host that could not be reached (`EUNREACHABLE`, `ETIMEDOUT`). A refused credential or host key is an answer, not a failure |
+
+Every host goes under that one name: no address, user, path or error message leaves the server.
+Commands run over a connection already open are not counted. Without an address or a token nothing
+is sent, and a Zeus that is down costs one line in the log.
+
+To turn it on, add to `env_production` in **your workstation's** `nest-api/ecosystem.config.js`
+(a laptop deploy uploads that file) and in the server's `/var/www/trekker/ecosystem.config.js`
+(an Operon deploy uses it as it is):
+
+```js
+ZEUS_INGEST_URL: "http://127.0.0.1:6600/api/cron-runs",
+ZEUS_INGEST_TOKEN: "<the fleet's token, the same as Zeus's own>",
+ZEUS_APP_NAME: "trekker",
+```
+
+then, on the server:
+
+```bash
+pm2 startOrReload /var/www/trekker/ecosystem.config.js --only trekker-api --env production --update-env
+pm2 save && chmod 600 ~/.pm2/dump.pm2
+```
+
 ## Database backup
 
 Not set up yet, and now overdue — there is a schema as of TRE-6. A sibling app's

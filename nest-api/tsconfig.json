@@ -31,7 +31,8 @@
       "@shares/*": ["./src/shares/*"],
       "@transfers/*": ["./src/transfers/*"],
       "@users/*": ["./src/users/*"],
-      "@views/*": ["./src/views/*"]
+      "@views/*": ["./src/views/*"],
+      "@zeus/*": ["./src/zeus/*"]
     },
     "incremental": true,
     "skipLibCheck": true,

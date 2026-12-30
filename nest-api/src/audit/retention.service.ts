@@ -1,5 +1,10 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { CronRuns } from "@zeus/cron-runs";
+import { CRON_JOB, CRON_STATUS } from "@zeus/zeus-names";
 import { PrismaService } from "../prisma/prisma.service";
+
+import type { CronOutcome } from "@zeus/interfaces/zeusTypes";
+import type { PruneResult, PruneStep } from "@audit/interfaces/retentionTypes";
 
 /** Everyday rows: bookmarks moved, a connection tested, a sign-out. */
 const ORDINARY_DAYS = Number.parseInt(process.env.TREKKER_AUDIT_RETENTION_DAYS ?? "", 10) || 90;
@@ -48,21 +53,29 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private first?: NodeJS.Timeout;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly runs: CronRuns,
+  ) {}
 
   onModuleInit(): void {
     // `unref` on both: a pending timer must never be the reason the process
     // refuses to exit during a deploy's reload.
-    this.first = setTimeout(() => void this.prune(), FIRST_RUN_MS);
+    this.first = setTimeout(() => void this.run(), FIRST_RUN_MS);
     this.first.unref();
 
-    this.timer = setInterval(() => void this.prune(), INTERVAL_MS);
+    this.timer = setInterval(() => void this.run(), INTERVAL_MS);
     this.timer.unref();
   }
 
   onModuleDestroy(): void {
     if (this.first) clearTimeout(this.first);
     if (this.timer) clearInterval(this.timer);
+  }
+
+  /** One timed prune, reported to Zeus (TRE-173). */
+  private run(): Promise<void> {
+    return this.runs.run(CRON_JOB.auditRetention, async () => outcomeOf(await this.prune()));
   }
 
   /**
@@ -72,21 +85,26 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
    * append-only rule in `audit-coverage.spec.ts` names this file and
    * `audit.service.ts` and nothing else.
    */
-  async prune(now: Date = new Date()): Promise<{ ordinary: number; destructive: number; snapshots: number }> {
+  async prune(now: Date = new Date()): Promise<PruneResult> {
     const ordinary = await this.pruneClass(false, new Date(now.getTime() - ORDINARY_DAYS * DAY_MS));
     const destructive = await this.pruneClass(true, new Date(now.getTime() - DESTRUCTIVE_DAYS * DAY_MS));
     const snapshots = await this.pruneSnapshots(new Date(now.getTime() - SNAPSHOT_DAYS * DAY_MS));
 
-    if (ordinary + destructive > 0) {
-      this.logger.log(`Audit prune removed ${ordinary} ordinary and ${destructive} destructive rows`);
+    if (ordinary.removed + destructive.removed > 0) {
+      this.logger.log(`Audit prune removed ${ordinary.removed} ordinary and ${destructive.removed} destructive rows`);
     }
-    if (snapshots > 0) {
-      this.logger.log(`Permission snapshot prune removed ${snapshots} rows`);
+    if (snapshots.removed > 0) {
+      this.logger.log(`Permission snapshot prune removed ${snapshots.removed} rows`);
     }
-    return { ordinary, destructive, snapshots };
+    return {
+      ordinary: ordinary.removed,
+      destructive: destructive.removed,
+      snapshots: snapshots.removed,
+      failedSteps: [ordinary, destructive, snapshots].filter((step) => step.failed).length,
+    };
   }
 
-  private async pruneClass(destructive: boolean, before: Date): Promise<number> {
+  private async pruneClass(destructive: boolean, before: Date): Promise<PruneStep> {
     let removed = 0;
 
     try {
@@ -113,12 +131,13 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       // which is a disk problem; a prune that crashes the API turns a disk
       // problem into an outage.
       this.logger.error(`Audit prune failed: ${(error as Error).message}`);
+      return { removed, failed: true };
     }
 
-    return removed;
+    return { removed, failed: false };
   }
 
-  private async pruneSnapshots(before: Date): Promise<number> {
+  private async pruneSnapshots(before: Date): Promise<PruneStep> {
     let removed = 0;
 
     try {
@@ -139,8 +158,18 @@ export class RetentionService implements OnModuleInit, OnModuleDestroy {
       }
     } catch (error) {
       this.logger.error(`Permission snapshot prune failed: ${(error as Error).message}`);
+      return { removed, failed: true };
     }
 
-    return removed;
+    return { removed, failed: false };
   }
+}
+
+/** What Zeus is told of a prune: how many rows went, and whether a step could not finish. */
+function outcomeOf({ ordinary, destructive, snapshots, failedSteps }: PruneResult): CronOutcome {
+  const rows = ordinary + destructive;
+  const summary = `${rows} audit rows and ${snapshots} permission snapshots removed`;
+  if (failedSteps > 0) return { status: CRON_STATUS.failed, summary: `${failedSteps} of 3 steps failed; ${summary}` };
+  if (rows + snapshots === 0) return { status: CRON_STATUS.skipped, summary: "nothing past its retention" };
+  return { status: CRON_STATUS.ok, summary };
 }

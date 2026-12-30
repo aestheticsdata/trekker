@@ -122,6 +122,17 @@ const prodEnv = {
   // Setting it here would mean a second, writable database on the server that
   // nothing ever reads.
 
+  // ---- reports to Zeus, the fleet's console (TRE-173) ----------------------
+  //
+  // Optional. The timed runs and the count of SSH connections go there; see
+  // "Reports to Zeus" in DEPLOY.md for what is said and what never is. Without
+  // an address or a token nothing is sent, which is right for any install that
+  // has no Zeus. The address is the full one of the cron runs; the other two
+  // reports go to its neighbours.
+  // ZEUS_INGEST_URL: "http://127.0.0.1:6600/api/cron-runs",
+  // ZEUS_INGEST_TOKEN: "",
+  // ZEUS_APP_NAME: "trekker",
+
   // ---- audit log and rate limits (TRE-30) ----------------------------------
   //
   // All optional, all with the defaults shown. `env.validation` does not
