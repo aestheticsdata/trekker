@@ -12,6 +12,8 @@ import { SudoService } from "@hosts/sudo/sudo.service";
 import { computeLocalDenylist } from "@hosts/path-guard/local-denylist";
 import { LOCAL_DENYLIST, PathGuardService } from "@hosts/path-guard/path-guard.service";
 import { Global, Module } from "@nestjs/common";
+import { ExternalCalls } from "@zeus/external-calls";
+import { ZeusModule } from "@zeus/zeus.module";
 
 /**
  * Global because the pool must be a singleton: two pools would each open their
@@ -20,11 +22,13 @@ import { Global, Module } from "@nestjs/common";
  */
 @Global()
 @Module({
+  imports: [ZeusModule],
   controllers: [HostsController],
   providers: [
     {
       provide: SshConnectionPool,
-      useFactory: () => new SshConnectionPool(DEFAULT_POOL_SETTINGS),
+      inject: [ExternalCalls],
+      useFactory: (calls: ExternalCalls) => new SshConnectionPool(DEFAULT_POOL_SETTINGS, calls),
     },
     HostDriverFactory,
     // Computed once at boot: where the process runs does not change while it

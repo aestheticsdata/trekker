@@ -86,6 +86,23 @@ class EnvironmentVariables {
   @IsOptional()
   @IsIn(["true", "false"], { message: 'COOKIE_SECURE, when set, must be "true" or "false"' })
   COOKIE_SECURE?: string;
+
+  /**
+   * Reports to Zeus, the fleet's console (TRE-173). Optional, and only their type is checked: a
+   * malformed one means lost reports and a line in the log, never an API that does not start.
+   * Read by `zeus-settings.ts`.
+   */
+  @IsOptional()
+  @IsString()
+  ZEUS_INGEST_URL?: string;
+
+  @IsOptional()
+  @IsString()
+  ZEUS_INGEST_TOKEN?: string;
+
+  @IsOptional()
+  @IsString()
+  ZEUS_APP_NAME?: string;
 }
 
 export function validate(config: Record<string, unknown>): EnvironmentVariables {

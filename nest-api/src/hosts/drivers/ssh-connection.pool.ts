@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
-import { DriverError } from "@hosts/drivers/driver-error";
+import { DriverError, isDriverError, type DriverErrorCode } from "@hosts/drivers/driver-error";
 import { Injectable, Logger, type OnApplicationShutdown } from "@nestjs/common";
 import { secretsEqual } from "@secrets/secret-store.service";
+import { EXTERNAL_API } from "@zeus/zeus-names";
 import { Client, type ConnectConfig, type SFTPWrapper } from "ssh2";
+
+import type { ExternalCalls } from "@zeus/external-calls";
 
 /** How the pool authenticates. Material arrives decrypted from the secret store. */
 export type SshAuth =
@@ -212,7 +215,11 @@ export class SshConnectionPool implements OnApplicationShutdown {
    */
   private readonly evictedWhileConnecting = new Set<string>();
 
-  constructor(private readonly settings: PoolSettings = DEFAULT_POOL_SETTINGS) {}
+  /** `calls` counts the connections for Zeus (TRE-173); the verification scripts have none. */
+  constructor(
+    private readonly settings: PoolSettings = DEFAULT_POOL_SETTINGS,
+    private readonly calls: Pick<ExternalCalls, "record"> | null = null,
+  ) {}
 
   private static key(spec: HostConnectionSpec): string {
     return `${spec.hostId}:${spec.username}`;
@@ -292,7 +299,17 @@ export class SshConnectionPool implements OnApplicationShutdown {
     }
   }
 
+  /**
+   * One connection opened or refused, for Zeus: never which host. A refused credential or host key
+   * is an answer; only a host that could not be reached is a failure.
+   */
+  private countConnection(startedAt: Date, error: DriverErrorCode | null): void {
+    const failure = error === "EUNREACHABLE" || error === "ETIMEDOUT" ? error : null;
+    this.calls?.record({ api: EXTERNAL_API.sshHosts, startedAt, failure });
+  }
+
   private connect(spec: HostConnectionSpec, key: string): Promise<PooledEntry> {
+    const startedAt = new Date();
     const pending = new Promise<PooledEntry>((resolve, reject) => {
       const client = new Client();
       let settled = false;
@@ -372,6 +389,13 @@ export class SshConnectionPool implements OnApplicationShutdown {
 
     // Recorded before the handshake finishes so concurrent callers join it.
     this.entries.set(key, { connecting: pending } as unknown as PooledEntry);
+    void pending.then(
+      () => this.countConnection(startedAt, null),
+      (error: unknown) => {
+        // Anything else is ssh2 refusing the key material before dialling: no call was made.
+        if (isDriverError(error)) this.countConnection(startedAt, error.code);
+      },
+    );
     return pending;
   }
 
@@ -425,17 +449,20 @@ export class SshConnectionPool implements OnApplicationShutdown {
    * the spec carries a live credential.
    */
   async probe(spec: HostConnectionSpec): Promise<HostProbeResult> {
+    const startedAt = new Date();
     return new Promise<HostProbeResult>((resolve) => {
       const client = new Client();
+      let dialled = false;
       let fingerprint: string | null = null;
       let fingerprintAlgorithm: string | null = null;
       let mismatch = false;
       let pinnedFingerprint: string | null = null;
       let settled = false;
 
-      const done = (result: HostProbeResult): void => {
+      const done = (result: HostProbeResult, error: DriverErrorCode | null = null): void => {
         if (settled) return;
         settled = true;
+        if (dialled) this.countConnection(startedAt, error);
         clearTimeout(timer);
         client.destroy();
         resolve(result);
@@ -443,17 +470,20 @@ export class SshConnectionPool implements OnApplicationShutdown {
 
       const timer = setTimeout(
         () =>
-          done({
-            reachable: false,
-            authenticated: false,
-            fingerprint,
-            fingerprintAlgorithm,
-            hostKeyMismatch: mismatch,
-            pinnedFingerprint,
-            homeDir: null,
-            remoteUser: null,
-            detail: "Timed out",
-          }),
+          done(
+            {
+              reachable: false,
+              authenticated: false,
+              fingerprint,
+              fingerprintAlgorithm,
+              hostKeyMismatch: mismatch,
+              pinnedFingerprint,
+              homeDir: null,
+              remoteUser: null,
+              detail: "Timed out",
+            },
+            "ETIMEDOUT",
+          ),
         this.settings.connectTimeoutMs,
       );
       timer.unref();
@@ -494,17 +524,20 @@ export class SshConnectionPool implements OnApplicationShutdown {
           });
           return;
         }
-        done({
-          reachable: false,
-          authenticated: false,
-          fingerprint,
-          fingerprintAlgorithm,
-          hostKeyMismatch: mismatch,
-          pinnedFingerprint,
-          homeDir: null,
-          remoteUser: null,
-          detail: classified.message,
-        });
+        done(
+          {
+            reachable: false,
+            authenticated: false,
+            fingerprint,
+            fingerprintAlgorithm,
+            hostKeyMismatch: mismatch,
+            pinnedFingerprint,
+            homeDir: null,
+            remoteUser: null,
+            detail: classified.message,
+          },
+          classified.code,
+        );
       });
 
       client.on("ready", () => {
@@ -568,6 +601,7 @@ export class SshConnectionPool implements OnApplicationShutdown {
             return evaluated.allow;
           },
         });
+        dialled = true;
       } catch (error) {
         done({
           reachable: false,

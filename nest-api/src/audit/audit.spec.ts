@@ -8,6 +8,8 @@ import { LIMITS } from "@audit/limits";
 import { RateLimitService } from "@audit/rate-limit.service";
 import { REDACTED, redact, redactDetail } from "@audit/redact";
 import { RetentionService } from "@audit/retention.service";
+import { CronRuns } from "@zeus/cron-runs";
+import { ZeusClient } from "@zeus/zeus-client";
 
 import type { Request } from "express";
 import type { RedisService } from "@redis/redis.service";
@@ -266,11 +268,13 @@ describe("retention", () => {
           return Promise.resolve({ count: before - store.length });
         },
       },
+      permissionSnapshots: { findMany: () => Promise.resolve([]) },
     } as unknown as PrismaService;
 
     return { prisma, store, seen };
   }
 
+  const runs = new CronRuns(new ZeusClient({ ingestUrl: null, ingestToken: null, appName: "trekker" }));
   const now = new Date("2026-08-12T00:00:00Z");
   const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
 
@@ -285,15 +289,15 @@ describe("retention", () => {
       { id: "destructive-stale", destructive: true, createdAt: daysAgo(400) },
     ]);
 
-    const removed = await new RetentionService(prisma).prune(now);
+    const removed = await new RetentionService(prisma, runs).prune(now);
 
-    expect(removed).toEqual({ ordinary: 1, destructive: 1, snapshots: 0 });
+    expect(removed).toEqual({ ordinary: 1, destructive: 1, snapshots: 0, failedSteps: 0 });
     expect(store.map((row) => row.id).sort()).toEqual(["destructive-mid", "ordinary-fresh"]);
   });
 
   it("queries each class against its own cut-off", async () => {
     const { prisma, seen } = prismaWith([]);
-    await new RetentionService(prisma).prune(now);
+    await new RetentionService(prisma, runs).prune(now);
 
     expect(seen).toHaveLength(2);
     expect(seen[0]).toMatchObject({ destructive: false, before: daysAgo(90) });
@@ -309,10 +313,11 @@ describe("retention", () => {
       },
     } as unknown as PrismaService;
 
-    await expect(new RetentionService(broken).prune(now)).resolves.toEqual({
+    await expect(new RetentionService(broken, runs).prune(now)).resolves.toEqual({
       ordinary: 0,
       destructive: 0,
       snapshots: 0,
+      failedSteps: 3,
     });
   });
 });

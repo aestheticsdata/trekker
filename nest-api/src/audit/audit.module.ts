@@ -6,6 +6,7 @@ import { AuditInterceptor } from "@audit/audit.interceptor";
 import { AuditService } from "@audit/audit.service";
 import { RateLimitService } from "@audit/rate-limit.service";
 import { RetentionService } from "@audit/retention.service";
+import { ZeusModule } from "@zeus/zeus.module";
 
 /**
  * The audit log and its limits (TRE-30).
@@ -29,6 +30,7 @@ import { RetentionService } from "@audit/retention.service";
  */
 @Global()
 @Module({
+  imports: [ZeusModule],
   controllers: [ActivityController],
   providers: [
     AuditService,
